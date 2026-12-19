@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -64,7 +65,8 @@ func loadScenario(path string) (scenario, error) {
 	}
 	var checked []string
 	for _, check := range s.VerifyFiles {
-		if !osLocalFile(check.Path) || !slices.Contains(ids, check.Criterion) || slices.Contains(checked, check.Criterion) {
+		if !filepath.IsLocal(check.Path) || filepath.Clean(check.Path) == "." ||
+			!slices.Contains(ids, check.Criterion) || slices.Contains(checked, check.Criterion) {
 			return s, fmt.Errorf("verify_files requires a local relative file path and one check per known criterion")
 		}
 		checked = append(checked, check.Criterion)

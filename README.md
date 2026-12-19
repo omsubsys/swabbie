@@ -1,62 +1,49 @@
 # Swabbie
 
-Swabbie is a Go usability test runner for [omsubsys](https://github.com/omsubsys/omsubsys). Give it a user task and observable success criteria. A vision model tries the task through the macOS desktop, using screenshots, mouse clicks, and keyboard input. A separate model call judges the results from the recorded evidence. Swabbie saves a report and screenshots so a human can verify the verdict and see where the workflow got stuck.
+Swabbie turns desktop workflows into repeatable usability scenarios. Codex Computer Use drives the interface, a separate Codex agent judges the evidence, and an optional implementation agent fixes reproduced findings in the product's own Git worktree. Swabbie then reruns the same scenario against the candidate.
 
-## Run one scenario
+## Start in Codex Desktop
 
-Use a logged-in macOS desktop with a US keyboard layout and an isolated test profile or Mac. Grant the app launching Swabbie (e.g. Terminal) **Accessibility** and **Screen & System Audio Recording** permissions, then restart that app. Put the fixture windows on the main display. The models receive screenshots of that entire display; keep unrelated windows, notifications, and private data out of the test session.
+Open this checkout as a Codex project. Enable [Computer Use](https://developers.openai.com/codex/computer-use) and approve the app when prompted. On macOS, grant Codex the requested Screen Recording and Accessibility permissions. Use a disposable profile, guest, or test account. Go 1.25 or later is needed for scenario validation and exact-file checks.
 
-Build with Go 1.25 or later:
+| What you want | Prompt |
+| --- | --- |
+| Discover workflows from a brief | `$swabbie-discover omsubsys runs Linux apps in Mac windows. Explore first-run and catalogue flows in omsubsys Lab.` |
+| Check a known workflow | `$swabbie run scenarios/catalogue.json against the sibling omsubsys checkout.` |
+| Delegate a fix and retest | `$swabbie run scenarios/catalogue.json. If you reproduce a product bug, delegate the fix and rerun against the candidate.` |
+
+If Computer Use or the fixture is unavailable, Swabbie reports what is blocked. Headless Codex or shell automation is not a substitute for the desktop run. This workflow uses your Codex session rather than a separate model API key.
+
+## Fixtures
+
+| Scenario | Preparation |
+| --- | --- |
+| `scenarios/catalogue.json` | Use `./scripts/agent-ui catalogue` in the sibling omsubsys checkout. This is the quickest disposable run. |
+| `scenarios/chrome.json` | Use a disposable connected guest with Chrome. Stage `fixtures/swabbie-fixture.html` at `/tmp/swabbie-fixture.html` in the guest. |
+| `scenarios/excel.json` | Open a blank Excel for the web workbook in guest Chrome under a disposable test account. |
+| `scenarios/clipboard.json` | Prepare two host TextEdit documents and a guest editor window as defined in the scenario. |
+| `scenarios/files.json` | Prepare Finder, a guest file manager, and an externally configured share. Give Swabbie the empty local result directory as the file-check root. |
+
+The `setup` field describes the starting state for each scenario. Reset it for each attempt. The omsubsys Lab simulates app launches; it cannot stand in for real guest tests.
+
+## Evidence and repairs
+
+Runs are recorded under `runs/`, which is ignored by Git. A run records what the driver tried, what it saw, and why each criterion passed, failed, or could not be verified. The judge needs access to the relevant captures to independently verify a visual criterion. Missing evidence is inconclusive; a stopped or blocked attempt alone is not a product failure.
+
+Repair is opt-in. Swabbie reproduces the failure, creates an isolated product worktree, and hands the implementation agent the failure evidence and acceptance criterion. The implementation agent returns the changed paths, tests and results, and how to run the candidate. Swabbie records that response and retests the unchanged scenario against the candidate build. The candidate stays in its worktree for review.
+
+## Scenario JSON and Go helpers
+
+A scenario has `id`, `task`, `setup`, `criteria`, and `max_actions` (1–40). Each criterion has a unique `id` and a `description` of the expected outcome. Write the task as a user goal and include fixture reset steps separately.
+
+For objective file evidence, add an optional `verify_files` array. An entry looks like `{"criterion":"returned","path":"receipt.txt","text":"expected\n"}`. The relative path must be absent before the run; afterward the file must be regular and match the exact bytes.
 
 ```sh
+go run . validate scenarios/catalogue.json
 go build .
-./swabbie validate scenarios/catalogue.json
+./swabbie check-files -phase before -root /path/to/result-folder scenarios/files.json
+./swabbie check-files -phase after -root /path/to/result-folder scenarios/files.json
+go test ./...
 ```
 
-In a separate terminal, start the disposable fixture:
-
-```sh
-cd ../omsubsys
-./scripts/agent-ui catalogue
-```
-
-From the Swabbie directory, set `OPENAI_API_KEY` (or `SWABBIE_API_KEY`) and run:
-
-```sh
-./swabbie run -driver gpt-4.1-mini -judge gpt-4.1 scenarios/catalogue.json
-```
-
-Use model IDs available to your account. Both must accept image inputs and JSON mode via `/chat/completions`. Set `SWABBIE_BASE_URL` (or `-base-url`) for another OpenAI-compatible provider, and `SWABBIE_DRIVER_MODEL` and `SWABBIE_JUDGE_MODEL` to set defaults. Focus the fixture during the three-second countdown. Only one Swabbie run can drive the desktop at once; leave it alone until the run ends. Use `swabbie run -h` for the deadline, capture delay, and output options.
-
-## Included scenarios
-
-| Scenario | Fixture |
-| --- | --- |
-| `catalogue.json` | omsubsys Lab with a simulated app catalogue. Tests a no-results search and keyboard launch. |
-| `chrome.json` | Disposable connected guest with Chrome; stage `fixtures/swabbie-fixture.html` at `/tmp/swabbie-fixture.html` in the guest. |
-| `excel.json` | A blank Excel for the web workbook already open in guest Chrome under a disposable test account. |
-| `clipboard.json` | Two host TextEdit documents and a guest editor window. Tests text clipboard transfer in both directions. |
-| `files.json` | Finder, a guest file manager, and an externally configured shared folder. Tests the round trip through that share; omsubsys does not currently provide native file shares. Pass `-evidence-root` pointing at the empty local result folder. |
-
-Read the `setup` field before each run. Swabbie does not provision guests, sign in, or stage scenario data. Reset the fixture before rerunning.
-
-## Write a scenario
-
-A scenario JSON file defines `id`, `task`, `setup`, `criteria`, and `max_actions` (1–40). Write `task` as a request a user might make, and list operator preparation in `setup`. Each criterion has a unique `id` and a `description` of something the judge can verify. The driver receives the task and its own history; it does not receive the scoring rubric. The judge receives the scenario, action log, and initial and post-action screenshots. It cites screenshots for visual pass/fail decisions and reports any visible friction.
-
-For a deterministic check, add `verify_files` with entries such as `{"criterion":"returned","path":"receipt.txt","text":"expected\n"}`. The path must be relative to `-evidence-root` and absent at the start. Swabbie checks the final regular file for exact byte equality and uses that result for the named criterion.
-
-## Interpret a run
-
-Each run creates `runs/run-*/report.json` and numbered JPEG screenshots. The report includes model names, action counts, the driver's stop reason, per-action model and input durations, judge duration, and total elapsed time. These timings describe the test harness and include model delays; they do not isolate omsubsys latency.
-
-| Exit | Meaning |
-| --- | --- |
-| `0` | Every criterion passed. |
-| `1` | At least one criterion failed. |
-| `2` | The runner could not complete, for example because of missing permissions, a bad model response, or a deadline. |
-| `3` | No criterion failed, but at least one could not be verified. |
-
-A driver's claim of completion is not a verdict. A blocked or budget-limited attempt still goes to the judge. Inspect the screenshots alongside the report when a finding is unclear.
-
-`go test ./...` exercises the runner with a fixture desktop and a mock model API. Live UI runs require macOS and configured model access.
+File checks emit JSON. The built binary exits `0` when all checks pass, `1` for a failed check, `2` for a command/setup error, and `3` when no check fails but at least one cannot be verified.
