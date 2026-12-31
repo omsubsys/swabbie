@@ -1,0 +1,280 @@
+namespace swabbie.e2e.runner
+
+// Executes technology-neutral scenarios against whichever `Fixture` layer is
+// provided. The runner knows nothing about X11, Wayland, SSH, VMs or the
+// in-memory reference adapter; swapping the guest stack is swapping the layer.
+
+priv struct ExecutionState {
+    handle: Option<str>
+}
+
+priv fn require_handle(state: ExecutionState) -> str fails { swabbie.e2e.model.FixtureError } {
+    if state.handle is .Some(handle) {
+        return handle.clone()
+    }
+    fail swabbie.e2e.model.FixtureError.Assertion {
+        message: "step needs a window; launch or expect a window first"
+    }
+}
+
+priv fn describe_windows(windows: Vec<swabbie.e2e.model.WindowInfo>) -> str {
+    if windows.len() == 0 {
+        return "none"
+    }
+    let out = ""
+    for i in 0..windows.len() {
+        if i > 0 {
+            out.push("; ")
+        }
+        let w = windows[i]
+        out.push("\"${w.title}\" ${w.width}x${w.height}")
+    }
+    out
+}
+
+priv fn execute_step(
+    step: swabbie.e2e.model.Step,
+    mut state: ExecutionState,
+) -> () needs { swabbie.e2e.fixture.Fixture } fails { swabbie.e2e.model.FixtureError } {
+    match step {
+        .Launch { app } => {
+            let handle = swabbie.e2e.fixture.Fixture.launch(app)?
+            state.handle = .Some(handle)
+        }
+        .ExpectWindow { title, width, height } => {
+            let windows = swabbie.e2e.fixture.Fixture.snapshot()?
+            for w in windows {
+                if w.title == title && w.width == width && w.height == height {
+                    state.handle = .Some(w.handle.clone())
+                    return
+                }
+            }
+            fail swabbie.e2e.model.FixtureError.Assertion {
+                message: "expected window \"$title\" ${width}x${height}; visible: ${describe_windows(windows)}"
+            }
+        }
+        .ExpectSnapshotEmpty => {
+            let windows = swabbie.e2e.fixture.Fixture.snapshot()?
+            if windows.len() != 0 {
+                fail swabbie.e2e.model.FixtureError.Assertion {
+                    message: "expected no visible windows; found ${windows.len()}: ${describe_windows(windows)}"
+                }
+            }
+        }
+        .ExpectPixel { x, y, pixel } => {
+            let handle = require_handle(state)?
+            let frame = swabbie.e2e.fixture.Fixture.capture(handle)?
+            let actual = frame.pixel(x, y)
+            let .Some(got) = actual else {
+                fail swabbie.e2e.model.FixtureError.Assertion {
+                    message: "pixel $x,$y is outside ${frame.width}x${frame.height}"
+                }
+            }
+            if got != pixel {
+                fail swabbie.e2e.model.FixtureError.Assertion {
+                    message: "pixel $x,$y was $got, expected $pixel"
+                }
+            }
+        }
+        .SendKey { key } => {
+            let handle = require_handle(state)?
+            swabbie.e2e.fixture.Fixture.send_key(handle, key)?
+        }
+        .Click { x, y, button } => {
+            let handle = require_handle(state)?
+            swabbie.e2e.fixture.Fixture.click(handle, x, y, button)?
+        }
+        .Resize { width, height } => {
+            let handle = require_handle(state)?
+            swabbie.e2e.fixture.Fixture.resize(handle, width, height)?
+        }
+        .ExpectSize { width, height } => {
+            let handle = require_handle(state)?
+            let windows = swabbie.e2e.fixture.Fixture.snapshot()?
+            let seen = false
+            let actual_w: u64 = 0
+            let actual_h: u64 = 0
+            for w in windows {
+                if w.handle == handle {
+                    seen = true
+                    actual_w = w.width
+                    actual_h = w.height
+                    if w.width == width && w.height == height {
+                        return
+                    }
+                }
+            }
+            if !seen {
+                fail swabbie.e2e.model.FixtureError.Assertion {
+                    message: "window $handle is not visible"
+                }
+            }
+            fail swabbie.e2e.model.FixtureError.Assertion {
+                message: "window $handle is ${actual_w}x${actual_h}, expected ${width}x${height}"
+            }
+        }
+        .ExpectEvent { kind, detail } => {
+            let handle = require_handle(state)?
+            let events = swabbie.e2e.fixture.Fixture.events(handle)?
+            for event in events {
+                if event.kind == kind && event.detail == detail {
+                    return
+                }
+            }
+            fail swabbie.e2e.model.FixtureError.Assertion {
+                message: "expected event $kind:$detail; observed ${events.len()} event(s)"
+            }
+        }
+        .Close { accepted } => {
+            let handle = require_handle(state)?
+            let got = swabbie.e2e.fixture.Fixture.close(handle)?
+            if got != accepted {
+                fail swabbie.e2e.model.FixtureError.Assertion {
+                    message: "close accepted=$got, expected $accepted"
+                }
+            }
+        }
+        .ExpectClosed => {
+            let handle = require_handle(state)?
+            let windows = swabbie.e2e.fixture.Fixture.snapshot()?
+            for w in windows {
+                if w.handle == handle {
+                    fail swabbie.e2e.model.FixtureError.Assertion {
+                        message: "window $handle is still visible"
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn execute_steps(
+    scenario: swabbie.e2e.model.Scenario,
+) -> swabbie.e2e.model.Outcome needs { swabbie.e2e.fixture.Fixture } {
+    let state = ExecutionState { handle: .None }
+    for step in scenario.steps {
+        let label = swabbie.e2e.model.Step.label(step)
+        let failure: Option<swabbie.e2e.model.FixtureError> = try {
+            execute_step(step, mut state)?
+            .None
+        } catch {
+            err => .Some(err)
+        }
+        if failure is .Some(err) {
+            if err is .Unavailable { reason } {
+                return .Blocked { reason: "during $label: $reason" }
+            }
+            if err is .Unsupported { capability } {
+                return .Skipped { missing: [capability] }
+            }
+            return .Failed { step: label, message: swabbie.e2e.model.FixtureError.message(err) }
+        }
+    }
+    .Passed
+}
+
+priv fn execute_timed(
+    scenario: swabbie.e2e.model.Scenario,
+) -> swabbie.e2e.model.ScenarioResult needs { swabbie.e2e.fixture.Fixture, std.sys.Clock } {
+    let timer = std.time.Timer.start()
+    let outcome = execute_steps(scenario)
+    swabbie.e2e.model.ScenarioResult {
+        id: scenario.id.clone()
+        title: scenario.title.clone()
+        outcome
+        elapsed_ms: timer.elapsed_ms()
+    }
+}
+
+priv fn skipped_result(
+    scenario: swabbie.e2e.model.Scenario,
+    missing: Vec<swabbie.e2e.model.Capability>,
+) -> swabbie.e2e.model.ScenarioResult {
+    swabbie.e2e.model.ScenarioResult {
+        id: scenario.id.clone()
+        title: scenario.title.clone()
+        outcome: .Skipped { missing: missing.clone() }
+        elapsed_ms: 0
+    }
+}
+
+priv fn blocked_result(
+    scenario: swabbie.e2e.model.Scenario,
+    reason: str,
+) -> swabbie.e2e.model.ScenarioResult {
+    swabbie.e2e.model.ScenarioResult {
+        id: scenario.id.clone()
+        title: scenario.title.clone()
+        outcome: .Blocked { reason: reason.clone() }
+        elapsed_ms: 0
+    }
+}
+
+/// Run a list of scenarios against the provided fixture. Starts the guest once,
+/// resets it before every scenario, and always stops it on exit.
+pub fn run_all(
+    move scenarios: Vec<swabbie.e2e.model.Scenario>,
+) -> swabbie.e2e.model.RunReport needs { swabbie.e2e.fixture.Fixture, std.sys.Clock } {
+    let info = swabbie.e2e.fixture.Fixture.info()
+    let adapter = info.adapter.clone()
+    let capabilities = info.capabilities
+    let results: Vec<swabbie.e2e.model.ScenarioResult> = []
+    let start_error: Option<swabbie.e2e.model.FixtureError> = try {
+        swabbie.e2e.fixture.Fixture.start()?
+        .None
+    } catch {
+        err => .Some(err)
+    }
+    if start_error is .Some(err) {
+        let reason = swabbie.e2e.model.FixtureError.message(err)
+        for scenario in scenarios {
+            results.push(blocked_result(scenario, "fixture start failed: $reason"))
+        }
+        return swabbie.e2e.model.RunReport { adapter, results }
+    }
+    defer swabbie.e2e.fixture.Fixture.stop()
+    for scenario in scenarios {
+        let missing = swabbie.e2e.model.Capabilities.missing(capabilities, scenario.required)
+        if missing.len() > 0 {
+            results.push(skipped_result(scenario, missing))
+            continue
+        }
+        let reset_error: Option<swabbie.e2e.model.FixtureError> = try {
+            swabbie.e2e.fixture.Fixture.reset()?
+            .None
+        } catch {
+            err => .Some(err)
+        }
+        if reset_error is .Some(err) {
+            results.push(blocked_result(
+                scenario,
+                "fixture reset failed: ${swabbie.e2e.model.FixtureError.message(err)}",
+            ))
+            continue
+        }
+        results.push(execute_timed(scenario))
+    }
+    swabbie.e2e.model.RunReport { adapter, results }
+}
+
+/// Run scenarios whose ID starts with `only`; an empty `only` selects all.
+pub fn run_selected(
+    only: str,
+) -> swabbie.e2e.model.RunReport needs { swabbie.e2e.fixture.Fixture, std.sys.Clock } {
+    let scenarios = swabbie.e2e.scenarios.select(only)
+    if scenarios.len() == 1 {
+        let result = run_scenario(scenarios[0].clone())
+        let adapter = swabbie.e2e.fixture.Fixture.info().adapter
+        return swabbie.e2e.model.RunReport { adapter, results: [result] }
+    }
+    run_all(scenarios)
+}
+
+/// Run one scenario with its own fixture lifecycle. Handy in tests.
+pub fn run_scenario(
+    move scenario: swabbie.e2e.model.Scenario,
+) -> swabbie.e2e.model.ScenarioResult needs { swabbie.e2e.fixture.Fixture, std.sys.Clock } {
+    let report = run_all([scenario])
+    let results = report.results
+    results[0].clone()
+}

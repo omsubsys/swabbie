@@ -1,0 +1,108 @@
+namespace swabbie.e2e.scenarios_tests
+
+test "scenario catalogue has unique, runnable entries" {
+    let all = swabbie.e2e.scenarios.all()
+    assert all.len() == 5
+    for i in 0..all.len() {
+        assert all[i].id.len() > 0
+        assert all[i].title.len() > 0
+        assert all[i].steps.len() > 0
+        for j in 0..i {
+            assert all[i].id != all[j].id
+        }
+    }
+    assert swabbie.e2e.scenarios.select("").len() == 5
+    assert swabbie.e2e.scenarios.select("pointer-").len() == 1
+    assert swabbie.e2e.scenarios.select("pointer-")[0].id == "pointer-input"
+    assert swabbie.e2e.scenarios.select("missing-").len() == 0
+}
+
+test "step labels describe every step kind" {
+    let steps: Vec<swabbie.e2e.model.Step> = [
+        swabbie.e2e.model.Step.Launch { app: "fixture.desktop" },
+        swabbie.e2e.model.Step.ExpectWindow { title: "Swabbie Fixture", width: 640, height: 400 },
+        swabbie.e2e.model.Step.ExpectSnapshotEmpty,
+        swabbie.e2e.model.Step.ExpectPixel {
+            x: 0
+            y: 0
+            pixel: swabbie.e2e.model.Pixel { r: 0, g: 0, b: 0, a: 255 }
+        },
+        swabbie.e2e.model.Step.SendKey { key: "a" },
+        swabbie.e2e.model.Step.Click { x: 1, y: 2, button: 1 },
+        swabbie.e2e.model.Step.Resize { width: 10, height: 20 },
+        swabbie.e2e.model.Step.ExpectSize { width: 10, height: 20 },
+        swabbie.e2e.model.Step.ExpectEvent { kind: "key", detail: "a" },
+        swabbie.e2e.model.Step.Close { accepted: true },
+        swabbie.e2e.model.Step.ExpectClosed,
+    ]
+    let labels: Vec<str> = []
+    for step in steps {
+        let label = swabbie.e2e.model.Step.label(step)
+        assert label.len() > 0
+        labels.push(label)
+    }
+    assert labels[0] == "launch fixture.desktop"
+    assert labels[1] == "expect window \"Swabbie Fixture\""
+    assert labels[3] == "expect pixel at 0,0"
+    assert labels[4] == "send key a"
+    assert labels[5] == "click 1,2 button 1"
+    assert labels[6] == "resize 10x20"
+    assert labels[7] == "expect size 10x20"
+    assert labels[8] == "expect event key:a"
+    assert labels[9] == "close window (accepted=true)"
+    assert labels[10] == "expect window closed"
+}
+
+test "capabilities report missing entries and names" {
+    let caps = swabbie.e2e.model.Capabilities.of([
+        swabbie.e2e.model.Capability.Capture,
+        swabbie.e2e.model.Capability.Close,
+    ])
+    assert caps.has(swabbie.e2e.model.Capability.Capture)
+    assert !caps.has(swabbie.e2e.model.Capability.Input)
+    let missing = swabbie.e2e.model.Capabilities.missing(caps, [
+        swabbie.e2e.model.Capability.Input,
+        swabbie.e2e.model.Capability.Capture,
+        swabbie.e2e.model.Capability.Resize,
+    ])
+    assert missing.len() == 2
+    assert missing[0] == swabbie.e2e.model.Capability.Input
+    assert missing[1] == swabbie.e2e.model.Capability.Resize
+    assert swabbie.e2e.model.capability_names(missing) == "input,resize"
+}
+
+test "fixture errors and report predicates" {
+    let errors: Vec<swabbie.e2e.model.FixtureError> = [
+        swabbie.e2e.model.FixtureError.Unavailable { reason: "offline" },
+        swabbie.e2e.model.FixtureError.Unsupported {
+            capability: swabbie.e2e.model.Capability.Input
+        },
+        swabbie.e2e.model.FixtureError.Protocol { message: "bad frame" },
+        swabbie.e2e.model.FixtureError.Timeout { step: "launch" },
+        swabbie.e2e.model.FixtureError.Process { message: "exit 1" },
+        swabbie.e2e.model.FixtureError.Assertion { message: "wrong pixel" },
+    ]
+    assert swabbie.e2e.model.FixtureError.message(errors[0]) == "fixture unavailable: offline"
+    assert swabbie.e2e.model.FixtureError.message(errors[1]) == "fixture does not support input"
+    assert swabbie.e2e.model.FixtureError.message(errors[2]) == "protocol error: bad frame"
+    assert swabbie.e2e.model.FixtureError.message(errors[3]) == "timed out during launch"
+    assert swabbie.e2e.model.FixtureError.message(errors[4]) == "process error: exit 1"
+    assert swabbie.e2e.model.FixtureError.message(errors[5]) == "wrong pixel"
+
+    let report = swabbie.e2e.model.RunReport {
+        adapter: "memory"
+        results: [
+            swabbie.e2e.model.ScenarioResult {
+                id: "ok"
+                title: "OK"
+                outcome: .Passed
+                elapsed_ms: 0
+            },
+        ]
+    }
+    assert report.passed() == 1
+    assert report.failed() == 0
+    assert report.skipped() == 0
+    assert report.blocked() == 0
+    assert report.ok()
+}

@@ -1,0 +1,137 @@
+namespace swabbie.e2e.runner_tests
+
+/// A forwarding layer that simulates a guest that cannot start, proving the
+/// runner reports an environment problem as blocked rather than product failure.
+pub layer Fixture.Unavailable: swabbie.e2e.fixture.Fixture needs { swabbie.e2e.fixture.Fixture } {
+    fn start() -> () fails { swabbie.e2e.model.FixtureError } {
+        fail swabbie.e2e.model.FixtureError.Unavailable { reason: "guest offline" }
+    }
+    ..
+}
+
+test "all reference scenarios pass against the memory adapter" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all())
+        std.sys.Clock.Fixed
+    } {
+        let report = swabbie.e2e.runner.run_selected("")
+        assert report.adapter == "memory"
+        assert report.results.len() == 5
+        assert report.passed() == 5
+        assert report.failed() == 0
+        assert report.skipped() == 0
+        assert report.blocked() == 0
+        assert report.ok()
+        assert swabbie.e2e.report.exit_code(report) == 0
+    }
+}
+
+test "runner selects scenarios by id prefix" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all())
+        std.sys.Clock.Fixed
+    } {
+        let report = swabbie.e2e.runner.run_selected("key-")
+        assert report.results.len() == 1
+        assert report.results[0].id == "key-input"
+        assert report.results[0].outcome is .Passed
+        let none = swabbie.e2e.runner.run_selected("does-not-exist")
+        assert none.results.len() == 0
+        assert none.ok()
+    }
+}
+
+test "runner skips scenarios whose capabilities are missing" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(
+            swabbie.e2e.model.Capabilities.of([swabbie.e2e.model.Capability.Input]),
+        )
+        std.sys.Clock.Fixed
+    } {
+        let report = swabbie.e2e.runner.run_selected("")
+        assert report.passed() == 3
+        assert report.skipped() == 2
+        assert report.failed() == 0
+        assert report.blocked() == 0
+        assert report.ok()
+        let saw_launch_skip = false
+        let saw_resize_skip = false
+        for result in report.results {
+            if result.id == "launch-capture" && result.outcome is .Skipped { missing } {
+                saw_launch_skip = missing.len() == 1
+                    && missing[0] == swabbie.e2e.model.Capability.Capture
+            }
+            if result.id == "resize-close" && result.outcome is .Skipped { missing } {
+                saw_resize_skip = missing.len() == 2
+            }
+        }
+        assert saw_launch_skip
+        assert saw_resize_skip
+    }
+}
+
+test "runner reports a failed step with its label" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all())
+        std.sys.Clock.Fixed
+    } {
+        let wrong = swabbie.e2e.model.Pixel { r: 1, g: 2, b: 3, a: 4 }
+        let result = swabbie.e2e.runner.run_scenario(swabbie.e2e.model.Scenario {
+            id: "bad-pixel"
+            title: "A wrong pixel fails at the pixel step"
+            required: [swabbie.e2e.model.Capability.Capture]
+            steps: [
+                swabbie.e2e.model.Step.Launch { app: swabbie.e2e.scenarios.FIXTURE_APP },
+                swabbie.e2e.model.Step.ExpectPixel { x: 0, y: 0, pixel: wrong },
+            ]
+        })
+        if result.outcome is .Failed { step, message } {
+            assert step == "expect pixel at 0,0"
+            assert message.contains("pixel 0,0")
+        } else {
+            assert false
+        }
+    }
+}
+
+test "runner reports missing handle as a failed step" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all())
+        std.sys.Clock.Fixed
+    } {
+        let result = swabbie.e2e.runner.run_scenario(swabbie.e2e.model.Scenario {
+            id: "no-handle"
+            title: "A step that needs a window fails clearly"
+            required: []
+            steps: [swabbie.e2e.model.Step.SendKey { key: "a" }]
+        })
+        if result.outcome is .Failed { step, message } {
+            assert step == "send key a"
+            assert message.contains("needs a window")
+        } else {
+            assert false
+        }
+    }
+}
+
+test "runner blocks every scenario when the fixture cannot start" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all())
+        Fixture.Unavailable
+        std.sys.Clock.Fixed
+    } {
+        let report = swabbie.e2e.runner.run_selected("")
+        assert report.results.len() == 5
+        assert report.blocked() == 5
+        assert report.failed() == 0
+        assert !report.ok()
+        assert swabbie.e2e.report.exit_code(report) == 1
+        let saw_reason = false
+        for result in report.results {
+            if result.outcome is .Blocked { reason } {
+                saw_reason = reason.contains("guest offline")
+            }
+        }
+        assert saw_reason
+    }
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "swabbie"
+    version: "0.1.0"
+    entry: "swabbie.main"
+}

@@ -1,0 +1,45 @@
+namespace swabbie.e2e.report
+
+pub fn format_outcome(outcome: swabbie.e2e.model.Outcome) -> str {
+    match outcome {
+        .Passed => "PASS"
+        .Failed { .. } => "FAIL"
+        .Skipped { .. } => "SKIP"
+        .Blocked { .. } => "BLOCKED"
+    }
+}
+
+pub fn format_scenario(scenario: swabbie.e2e.model.Scenario) -> str {
+    let required = swabbie.e2e.model.capability_names(scenario.required)
+    if required.len() == 0 {
+        "  ${scenario.id}  ${scenario.title}"
+    } else {
+        "  ${scenario.id}  ${scenario.title}  [requires: $required]"
+    }
+}
+
+pub fn format_result(result: swabbie.e2e.model.ScenarioResult) -> str {
+    match result.outcome {
+        .Passed => "PASS     ${result.id}  ${result.title} (${result.elapsed_ms} ms)",
+        .Failed { step, message } =>
+            "FAIL     ${result.id}  ${result.title} (${result.elapsed_ms} ms)\n         at $step: $message",
+        .Skipped { missing } =>
+            "SKIP     ${result.id}  ${result.title} (missing: ${swabbie.e2e.model.capability_names(missing)})",
+        .Blocked { reason } =>
+            "BLOCKED  ${result.id}  ${result.title}\n         $reason",
+    }
+}
+
+pub fn format_report(report: swabbie.e2e.model.RunReport) -> str {
+    let out = "adapter: ${report.adapter}\n"
+    for result in report.results {
+        out.push(format_result(result))
+        out.push("\n")
+    }
+    out.push("${report.results.len()} scenario(s): ${report.passed()} passed, ${report.failed()} failed, ${report.skipped()} skipped, ${report.blocked()} blocked")
+    out
+}
+
+pub fn exit_code(report: swabbie.e2e.model.RunReport) -> u8 {
+    if report.ok() { 0 } else { 1 }
+}

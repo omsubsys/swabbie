@@ -1,0 +1,86 @@
+namespace swabbie.e2e.scenarios
+
+pub const FIXTURE_APP: str = "fixture.desktop"
+pub const FIXTURE_TITLE: str = "Swabbie Fixture"
+pub const FIXTURE_WIDTH: u64 = 640
+pub const FIXTURE_HEIGHT: u64 = 400
+
+/// Known pixels of the fixture app's deterministic test card. Both the
+/// in-memory adapter and the real guest fixture app draw this card, so frame
+/// assertions stay independent of fonts, themes and compositor scaling.
+pub const CARD_BACKGROUND: swabbie.e2e.model.Pixel =
+    swabbie.e2e.model.Pixel { r: 0x10, g: 0x1a, b: 0x28, a: 0xff }
+pub const CARD_ACCENT: swabbie.e2e.model.Pixel =
+    swabbie.e2e.model.Pixel { r: 0x53, g: 0xd6, b: 0xa5, a: 0xff }
+
+pub fn all() -> Vec<swabbie.e2e.model.Scenario> {
+    [
+        swabbie.e2e.model.Scenario {
+            id: "snapshot-empty"
+            title: "A fresh guest has no visible windows"
+            required: []
+            steps: [swabbie.e2e.model.Step.ExpectSnapshotEmpty]
+        },
+        swabbie.e2e.model.Scenario {
+            id: "launch-capture"
+            title: "Launching the fixture app yields its window and test card"
+            required: [swabbie.e2e.model.Capability.Capture]
+            steps: [
+                swabbie.e2e.model.Step.Launch { app: FIXTURE_APP },
+                swabbie.e2e.model.Step.ExpectWindow {
+                    title: FIXTURE_TITLE
+                    width: FIXTURE_WIDTH
+                    height: FIXTURE_HEIGHT
+                },
+                swabbie.e2e.model.Step.ExpectPixel { x: 0, y: 0, pixel: CARD_BACKGROUND },
+                swabbie.e2e.model.Step.ExpectPixel { x: 20, y: 20, pixel: CARD_ACCENT },
+            ]
+        },
+        swabbie.e2e.model.Scenario {
+            id: "key-input"
+            title: "A key sent to the fixture reaches the app"
+            required: [swabbie.e2e.model.Capability.Input]
+            steps: [
+                swabbie.e2e.model.Step.Launch { app: FIXTURE_APP },
+                swabbie.e2e.model.Step.SendKey { key: "a" },
+                swabbie.e2e.model.Step.ExpectEvent { kind: "key", detail: "a" },
+            ]
+        },
+        swabbie.e2e.model.Scenario {
+            id: "pointer-input"
+            title: "A click reaches the fixture at the requested pixel"
+            required: [swabbie.e2e.model.Capability.Input]
+            steps: [
+                swabbie.e2e.model.Step.Launch { app: FIXTURE_APP },
+                swabbie.e2e.model.Step.Click { x: 120, y: 80, button: 1 },
+                swabbie.e2e.model.Step.ExpectEvent { kind: "click", detail: "120,80,1" },
+            ]
+        },
+        swabbie.e2e.model.Scenario {
+            id: "resize-close"
+            title: "A window resizes and accepts a cooperative close"
+            required: [
+                swabbie.e2e.model.Capability.Resize,
+                swabbie.e2e.model.Capability.Close,
+            ]
+            steps: [
+                swabbie.e2e.model.Step.Launch { app: FIXTURE_APP },
+                swabbie.e2e.model.Step.Resize { width: 800, height: 600 },
+                swabbie.e2e.model.Step.ExpectSize { width: 800, height: 600 },
+                swabbie.e2e.model.Step.Close { accepted: true },
+                swabbie.e2e.model.Step.ExpectClosed,
+            ]
+        },
+    ]
+}
+
+/// All scenarios whose ID starts with `only`; an empty `only` selects all.
+pub fn select(only: str) -> Vec<swabbie.e2e.model.Scenario> {
+    let out: Vec<swabbie.e2e.model.Scenario> = []
+    for s in move all() {
+        if only.len() == 0 || s.id.starts_with(only) {
+            out.push(s)
+        }
+    }
+    out
+}

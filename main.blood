@@ -1,0 +1,80 @@
+namespace swabbie
+
+const USAGE: str = """
+swabbie e2e runner
+
+Usage: swabbie [options] [scenario-prefix]
+
+Options:
+  --adapter NAME    Guest adapter to run (default: memory; available: memory)
+  --scenario PREFIX Run scenarios whose id starts with PREFIX
+  --list            List selected scenarios without running them
+  --help            Show this help
+"""
+
+priv fn print_line(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$text\n") ?? ()
+}
+
+priv fn fail_usage(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("error: $message")
+    std.sys.Stdio.eprintln(USAGE)
+    2
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args = std.os.args()
+    let adapter = "memory"
+    let only = ""
+    let list_only = false
+    let help = false
+    let i = 0
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--help" || arg == "-h" {
+            help = true
+            i += 1
+        } else if arg == "--list" {
+            list_only = true
+            i += 1
+        } else if arg == "--adapter" {
+            if i + 1 >= args.len() {
+                return fail_usage("--adapter needs a name")
+            }
+            adapter = args[i + 1].clone()
+            i += 2
+        } else if arg == "--scenario" {
+            if i + 1 >= args.len() {
+                return fail_usage("--scenario needs an id prefix")
+            }
+            only = args[i + 1].clone()
+            i += 2
+        } else if arg.starts_with("--") {
+            return fail_usage("unknown option: $arg")
+        } else if only.len() == 0 {
+            only = arg.clone()
+            i += 1
+        } else {
+            return fail_usage("unexpected argument: $arg")
+        }
+    }
+    if help {
+        print_line(USAGE)
+        return 0
+    }
+    if adapter != "memory" {
+        return fail_usage("unknown adapter: $adapter (available: memory)")
+    }
+    if list_only {
+        let scenarios = swabbie.e2e.scenarios.select(only)
+        for scenario in scenarios {
+            print_line(swabbie.e2e.report.format_scenario(scenario))
+        }
+        return 0
+    }
+    provide { swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all()) } {
+        let report = swabbie.e2e.runner.run_selected(only)
+        print_line(swabbie.e2e.report.format_report(report))
+        swabbie.e2e.report.exit_code(report)
+    }
+}

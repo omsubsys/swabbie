@@ -1,0 +1,236 @@
+namespace swabbie.e2e.model
+
+/// A guest capability a scenario may require. Adapters declare what they
+/// support; scenarios declare what they need, so a technology change can add
+/// or drop an adapter without rewriting the scenario.
+@derive(Copy, Eq, Show)
+pub enum Capability {
+    Capture
+    Input
+    Resize
+    Clipboard
+    Close
+}
+
+pub struct Capabilities {
+    items: Vec<Capability>
+}
+
+pub fn Capabilities.none() -> Capabilities {
+    Capabilities { items: [] }
+}
+
+pub fn Capabilities.of(move items: Vec<Capability>) -> Capabilities {
+    Capabilities { items }
+}
+
+pub fn Capabilities.all() -> Capabilities {
+    Capabilities.of([
+        Capability.Capture,
+        Capability.Input,
+        Capability.Resize,
+        Capability.Clipboard,
+        Capability.Close,
+    ])
+}
+
+pub fn Capabilities.has(c: Capabilities, cap: Capability) -> bool {
+    c.items.contains(cap)
+}
+
+pub fn Capabilities.missing(c: Capabilities, required: Vec<Capability>) -> Vec<Capability> {
+    let out: Vec<Capability> = []
+    for cap in required {
+        if !c.items.contains(cap) {
+            out.push(cap)
+        }
+    }
+    out
+}
+
+pub fn capability_names(items: Vec<Capability>) -> str {
+    let out = ""
+    for i in 0..items.len() {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push(Capability.name(items[i]))
+    }
+    out
+}
+
+pub fn Capability.name(cap: Capability) -> str {
+    match cap {
+        .Capture => "capture",
+        .Input => "input",
+        .Resize => "resize",
+        .Clipboard => "clipboard",
+        .Close => "close",
+    }
+}
+
+pub struct FixtureInfo {
+    name: str
+    adapter: str
+    capabilities: Capabilities
+}
+
+@derive(Copy, Eq, Show)
+pub struct Pixel {
+    r: u8
+    g: u8
+    b: u8
+    a: u8
+}
+
+pub struct Frame {
+    width: u64
+    height: u64
+    rgba: Vec<u8>
+}
+
+pub fn Frame.pixel(f: Frame, x: u64, y: u64) -> Option<Pixel> {
+    if x >= f.width || y >= f.height {
+        return .None
+    }
+    let offset = (y * f.width + x) * 4
+    let bytes = f.rgba.view_of()
+    if offset + 4 > bytes.len() {
+        return .None
+    }
+    .Some(Pixel { r: bytes[offset], g: bytes[offset + 1], b: bytes[offset + 2], a: bytes[offset + 3] })
+}
+
+pub struct WindowInfo {
+    handle: str
+    title: str
+    width: u64
+    height: u64
+}
+
+pub struct FixtureEvent {
+    kind: str
+    detail: str
+}
+
+pub enum FixtureError {
+    Unavailable { reason: str }
+    Unsupported { capability: Capability }
+    Protocol { message: str }
+    Timeout { step: str }
+    Process { message: str }
+    Assertion { message: str }
+}
+
+pub fn FixtureError.message(e: FixtureError) -> str {
+    match e {
+        .Unavailable { reason } => "fixture unavailable: $reason",
+        .Unsupported { capability } => "fixture does not support ${Capability.name(capability)}",
+        .Protocol { message } => "protocol error: $message",
+        .Timeout { step } => "timed out during $step",
+        .Process { message } => "process error: $message",
+        .Assertion { message } => message.clone(),
+    }
+}
+
+/// One observable step in a scenario. Steps never name a bridge, compositor or
+/// transport; adapters translate them into the current technology.
+pub enum Step {
+    Launch { app: str }
+    ExpectWindow { title: str, width: u64, height: u64 }
+    ExpectSnapshotEmpty
+    ExpectPixel { x: u64, y: u64, pixel: Pixel }
+    SendKey { key: str }
+    Click { x: u64, y: u64, button: u8 }
+    Resize { width: u64, height: u64 }
+    ExpectSize { width: u64, height: u64 }
+    ExpectEvent { kind: str, detail: str }
+    Close { accepted: bool }
+    ExpectClosed
+}
+
+pub fn Step.label(step: Step) -> str {
+    match step {
+        .Launch { app } => "launch $app",
+        .ExpectWindow { title, .. } => "expect window \"$title\"",
+        .ExpectSnapshotEmpty => "expect empty snapshot",
+        .ExpectPixel { x, y, .. } => "expect pixel at $x,$y",
+        .SendKey { key } => "send key $key",
+        .Click { x, y, button } => "click $x,$y button $button",
+        .Resize { width, height } => "resize ${width}x${height}",
+        .ExpectSize { width, height } => "expect size ${width}x${height}",
+        .ExpectEvent { kind, detail } => "expect event $kind:$detail",
+        .Close { accepted } => "close window (accepted=$accepted)",
+        .ExpectClosed => "expect window closed",
+    }
+}
+
+pub struct Scenario {
+    id: str
+    title: str
+    required: Vec<Capability>
+    steps: Vec<Step>
+}
+
+pub enum Outcome {
+    Passed
+    Failed { step: str, message: str }
+    Skipped { missing: Vec<Capability> }
+    Blocked { reason: str }
+}
+
+pub struct ScenarioResult {
+    id: str
+    title: str
+    outcome: Outcome
+    elapsed_ms: u64
+}
+
+pub struct RunReport {
+    adapter: str
+    results: Vec<ScenarioResult>
+}
+
+pub fn RunReport.passed(r: RunReport) -> u64 {
+    let n: u64 = 0
+    for item in r.results {
+        if item.outcome is .Passed {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn RunReport.failed(r: RunReport) -> u64 {
+    let n: u64 = 0
+    for item in r.results {
+        if item.outcome is .Failed { .. } {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn RunReport.skipped(r: RunReport) -> u64 {
+    let n: u64 = 0
+    for item in r.results {
+        if item.outcome is .Skipped { .. } {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn RunReport.blocked(r: RunReport) -> u64 {
+    let n: u64 = 0
+    for item in r.results {
+        if item.outcome is .Blocked { .. } {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn RunReport.ok(r: RunReport) -> bool {
+    r.failed() == 0 && r.blocked() == 0
+}

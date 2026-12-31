@@ -1,0 +1,45 @@
+namespace swabbie.e2e.fixture
+
+/// The stable seam between scenarios and guest technology.
+///
+/// An adapter (for example the disposable X11/Xvfb container, a Wayland
+/// compositor fixture, or the in-memory reference adapter) implements this
+/// service. Scenarios only call these operations, so changing the guest
+/// desktop, bridge, server or transport is an adapter change.
+pub service Fixture {
+    /// Static description used for reporting and capability checks.
+    fn info() -> swabbie.e2e.model.FixtureInfo;
+
+    /// Bring the disposable guest up. Idempotent while running.
+    fn start() -> () fails { swabbie.e2e.model.FixtureError };
+
+    /// Tear the guest down and release its resources. Must not fail.
+    fn stop() -> ();
+
+    /// Return to a clean guest state for the next scenario.
+    fn reset() -> () fails { swabbie.e2e.model.FixtureError };
+
+    /// Launch a fixture app and return the handle of its first visible window.
+    fn launch(app: str) -> str fails { swabbie.e2e.model.FixtureError };
+
+    /// Current visible top-level windows, in guest order.
+    fn snapshot() -> Vec<swabbie.e2e.model.WindowInfo> fails { swabbie.e2e.model.FixtureError };
+
+    /// Capture the latest complete RGBA8 frame for a window.
+    fn capture(handle: str) -> swabbie.e2e.model.Frame fails { swabbie.e2e.model.FixtureError };
+
+    /// Send one level-zero keysym, such as "a" or "Return".
+    fn send_key(handle: str, key: str) -> () fails { swabbie.e2e.model.FixtureError };
+
+    /// Click a window-local pixel with core button 1..5.
+    fn click(handle: str, x: u64, y: u64, button: u8) -> () fails { swabbie.e2e.model.FixtureError };
+
+    /// Ask the guest to resize a window to exact dimensions.
+    fn resize(handle: str, width: u64, height: u64) -> () fails { swabbie.e2e.model.FixtureError };
+
+    /// Request a cooperative window close and report whether it was accepted.
+    fn close(handle: str) -> bool fails { swabbie.e2e.model.FixtureError };
+
+    /// Input and lifecycle events observed by the fixture app for a window.
+    fn events(handle: str) -> Vec<swabbie.e2e.model.FixtureEvent> fails { swabbie.e2e.model.FixtureError };
+}

@@ -1,0 +1,173 @@
+namespace swabbie.e2e.memory_fixture_tests
+
+
+test "memory fixture lifecycle is clean and resettable" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all())
+    } {
+        let info = swabbie.e2e.fixture.Fixture.info()
+        assert info.adapter == "memory"
+        assert info.capabilities.has(swabbie.e2e.model.Capability.Capture)
+        assert info.capabilities.has(swabbie.e2e.model.Capability.Input)
+
+        swabbie.e2e.fixture.Fixture.start()?
+        let first = swabbie.e2e.fixture.Fixture.launch(swabbie.e2e.scenarios.FIXTURE_APP)?
+        let windows = swabbie.e2e.fixture.Fixture.snapshot()?
+        assert windows.len() == 1
+        assert windows[0].handle == first
+        assert windows[0].title == swabbie.e2e.scenarios.FIXTURE_TITLE
+        assert windows[0].width == swabbie.e2e.scenarios.FIXTURE_WIDTH
+        assert windows[0].height == swabbie.e2e.scenarios.FIXTURE_HEIGHT
+
+        swabbie.e2e.fixture.Fixture.reset()?
+        assert swabbie.e2e.fixture.Fixture.snapshot()?.len() == 0
+        let second = swabbie.e2e.fixture.Fixture.launch(swabbie.e2e.scenarios.FIXTURE_APP)?
+        assert second == first
+        swabbie.e2e.fixture.Fixture.stop()
+        swabbie.e2e.fixture.Fixture.stop()
+    }
+}
+
+test "memory fixture renders the deterministic test card" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all())
+    } {
+        swabbie.e2e.fixture.Fixture.start()?
+        let handle = swabbie.e2e.fixture.Fixture.launch(swabbie.e2e.scenarios.FIXTURE_APP)?
+        let frame = swabbie.e2e.fixture.Fixture.capture(handle)?
+        assert frame.width == swabbie.e2e.scenarios.FIXTURE_WIDTH
+        assert frame.height == swabbie.e2e.scenarios.FIXTURE_HEIGHT
+        assert frame.rgba.len() == frame.width * frame.height * 4
+        assert frame.pixel(0, 0) is .Some(p) && p == swabbie.e2e.scenarios.CARD_BACKGROUND
+        assert frame.pixel(20, 20) is .Some(p) && p == swabbie.e2e.scenarios.CARD_ACCENT
+        assert frame.pixel(100, 100) is .Some(p) && p == swabbie.e2e.scenarios.CARD_BACKGROUND
+        assert frame.pixel(frame.width, 0) is .None
+        assert frame.pixel(0, frame.height) is .None
+        swabbie.e2e.fixture.Fixture.stop()
+    }
+}
+
+test "memory fixture records key and pointer input" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all())
+    } {
+        swabbie.e2e.fixture.Fixture.start()?
+        let handle = swabbie.e2e.fixture.Fixture.launch(swabbie.e2e.scenarios.FIXTURE_APP)?
+        swabbie.e2e.fixture.Fixture.send_key(handle, "a")?
+        swabbie.e2e.fixture.Fixture.click(handle, 120, 80, 1)?
+        let events = swabbie.e2e.fixture.Fixture.events(handle)?
+        assert events.len() == 2
+        assert events[0].kind == "key" && events[0].detail == "a"
+        assert events[1].kind == "click" && events[1].detail == "120,80,1"
+
+        let outside: Option<swabbie.e2e.model.FixtureError> = try {
+            swabbie.e2e.fixture.Fixture.click(handle, 640, 0, 1)?
+            .None
+        } catch {
+            err => .Some(err)
+        }
+        assert outside is .Some(err) && err is swabbie.e2e.model.FixtureError.Protocol { .. }
+
+        let bad_button: Option<swabbie.e2e.model.FixtureError> = try {
+            swabbie.e2e.fixture.Fixture.click(handle, 0, 0, 9)?
+            .None
+        } catch {
+            err => .Some(err)
+        }
+        assert bad_button is .Some(err) && err is swabbie.e2e.model.FixtureError.Protocol { .. }
+        swabbie.e2e.fixture.Fixture.stop()
+    }
+}
+
+test "memory fixture resizes, redraws and closes cooperatively" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all())
+    } {
+        swabbie.e2e.fixture.Fixture.start()?
+        let handle = swabbie.e2e.fixture.Fixture.launch(swabbie.e2e.scenarios.FIXTURE_APP)?
+        swabbie.e2e.fixture.Fixture.resize(handle, 800, 600)?
+        let windows = swabbie.e2e.fixture.Fixture.snapshot()?
+        assert windows[0].width == 800 && windows[0].height == 600
+        let frame = swabbie.e2e.fixture.Fixture.capture(handle)?
+        assert frame.width == 800 && frame.height == 600
+        assert frame.pixel(20, 20) is .Some(p) && p == swabbie.e2e.scenarios.CARD_ACCENT
+
+        assert swabbie.e2e.fixture.Fixture.close(handle)?
+        assert swabbie.e2e.fixture.Fixture.snapshot()?.len() == 0
+        let closed: Option<swabbie.e2e.model.FixtureError> = try {
+            let _ = swabbie.e2e.fixture.Fixture.capture(handle)?
+            .None
+        } catch {
+            err => .Some(err)
+        }
+        assert closed is .Some(err) && err is swabbie.e2e.model.FixtureError.Protocol { .. }
+        swabbie.e2e.fixture.Fixture.stop()
+    }
+}
+
+test "memory fixture enforces declared capabilities" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(
+            swabbie.e2e.model.Capabilities.of([swabbie.e2e.model.Capability.Capture]),
+        )
+    } {
+        swabbie.e2e.fixture.Fixture.start()?
+        let handle = swabbie.e2e.fixture.Fixture.launch(swabbie.e2e.scenarios.FIXTURE_APP)?
+        let _ = swabbie.e2e.fixture.Fixture.capture(handle)?
+
+        let key_unsupported: Option<swabbie.e2e.model.FixtureError> = try {
+            swabbie.e2e.fixture.Fixture.send_key(handle, "a")?
+            .None
+        } catch {
+            err => .Some(err)
+        }
+        assert key_unsupported is .Some(err)
+            && err is swabbie.e2e.model.FixtureError.Unsupported { capability }
+            && capability == swabbie.e2e.model.Capability.Input
+
+        let resize_unsupported: Option<swabbie.e2e.model.FixtureError> = try {
+            swabbie.e2e.fixture.Fixture.resize(handle, 100, 100)?
+            .None
+        } catch {
+            err => .Some(err)
+        }
+        assert resize_unsupported is .Some(err)
+            && err is swabbie.e2e.model.FixtureError.Unsupported { capability }
+            && capability == swabbie.e2e.model.Capability.Resize
+
+        let close_unsupported: Option<swabbie.e2e.model.FixtureError> = try {
+            let _ = swabbie.e2e.fixture.Fixture.close(handle)?
+            .None
+        } catch {
+            err => .Some(err)
+        }
+        assert close_unsupported is .Some(err)
+            && err is swabbie.e2e.model.FixtureError.Unsupported { capability }
+            && capability == swabbie.e2e.model.Capability.Close
+        swabbie.e2e.fixture.Fixture.stop()
+    }
+}
+
+test "memory fixture reports unavailable and unknown apps" {
+    provide {
+        swabbie.e2e.memory_fixture.Fixture.Memory(swabbie.e2e.model.Capabilities.all())
+    } {
+        let not_started: Option<swabbie.e2e.model.FixtureError> = try {
+            let _ = swabbie.e2e.fixture.Fixture.snapshot()?
+            .None
+        } catch {
+            err => .Some(err)
+        }
+        assert not_started is .Some(err) && err is swabbie.e2e.model.FixtureError.Unavailable { .. }
+
+        swabbie.e2e.fixture.Fixture.start()?
+        let unknown: Option<swabbie.e2e.model.FixtureError> = try {
+            let _ = swabbie.e2e.fixture.Fixture.launch("nope.desktop")?
+            .None
+        } catch {
+            err => .Some(err)
+        }
+        assert unknown is .Some(err) && err is swabbie.e2e.model.FixtureError.Process { .. }
+        swabbie.e2e.fixture.Fixture.stop()
+    }
+}

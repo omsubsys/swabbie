@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run the Swabbie Blood e2e runner against the current checkout.
+set -eu
+cd "$(dirname "$0")/.."
+exec blood run swabbie.main -- "$@"

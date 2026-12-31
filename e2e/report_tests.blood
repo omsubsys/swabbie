@@ -1,0 +1,90 @@
+namespace swabbie.e2e.report_tests
+
+test "report formats every outcome" {
+    let passed = swabbie.e2e.model.ScenarioResult {
+        id: "p"
+        title: "Passes"
+        outcome: .Passed
+        elapsed_ms: 12
+    }
+    assert swabbie.e2e.report.format_result(passed).contains("PASS")
+    assert swabbie.e2e.report.format_result(passed).contains("12 ms")
+
+    let failed = swabbie.e2e.model.ScenarioResult {
+        id: "f"
+        title: "Fails"
+        outcome: .Failed { step: "send key a", message: "boom" }
+        elapsed_ms: 3
+    }
+    let failed_text = swabbie.e2e.report.format_result(failed)
+    assert failed_text.contains("FAIL")
+    assert failed_text.contains("at send key a: boom")
+
+    let skipped = swabbie.e2e.model.ScenarioResult {
+        id: "s"
+        title: "Skips"
+        outcome: .Skipped { missing: [swabbie.e2e.model.Capability.Capture] }
+        elapsed_ms: 0
+    }
+    let skipped_text = swabbie.e2e.report.format_result(skipped)
+    assert skipped_text.contains("SKIP")
+    assert skipped_text.contains("missing: capture")
+
+    let blocked = swabbie.e2e.model.ScenarioResult {
+        id: "b"
+        title: "Blocks"
+        outcome: .Blocked { reason: "guest offline" }
+        elapsed_ms: 0
+    }
+    let blocked_text = swabbie.e2e.report.format_result(blocked)
+    assert blocked_text.contains("BLOCKED")
+    assert blocked_text.contains("guest offline")
+}
+
+test "report summary counts and exit code" {
+    let report = swabbie.e2e.model.RunReport {
+        adapter: "memory"
+        results: [
+            swabbie.e2e.model.ScenarioResult {
+                id: "a"
+                title: "A"
+                outcome: .Passed
+                elapsed_ms: 1
+            },
+            swabbie.e2e.model.ScenarioResult {
+                id: "b"
+                title: "B"
+                outcome: .Failed { step: "launch fixture.desktop", message: "nope" }
+                elapsed_ms: 2
+            },
+            swabbie.e2e.model.ScenarioResult {
+                id: "c"
+                title: "C"
+                outcome: .Skipped { missing: [swabbie.e2e.model.Capability.Input] }
+                elapsed_ms: 0
+            },
+            swabbie.e2e.model.ScenarioResult {
+                id: "d"
+                title: "D"
+                outcome: .Blocked { reason: "offline" }
+                elapsed_ms: 0
+            },
+        ]
+    }
+    let text = swabbie.e2e.report.format_report(report)
+    assert text.contains("adapter: memory")
+    assert text.contains("4 scenario(s): 1 passed, 1 failed, 1 skipped, 1 blocked")
+    assert swabbie.e2e.report.exit_code(report) == 1
+}
+
+test "scenario listing includes required capabilities" {
+    let scenarios = swabbie.e2e.scenarios.select("")
+    let listed = ""
+    for scenario in scenarios {
+        listed.push(swabbie.e2e.report.format_scenario(scenario))
+        listed.push("\n")
+    }
+    assert listed.contains("snapshot-empty")
+    assert listed.contains("[requires: capture]")
+    assert listed.contains("[requires: resize,close]")
+}
