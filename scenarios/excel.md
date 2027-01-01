@@ -1,10 +1,10 @@
-# Enter an order in Excel
+# Enter an order in LibreOffice Calc
 
 ID: `excel-order-entry` · Action budget: 25
 
 ## Setup
 
-Open Excel for the web in Chrome through omsubsys with a disposable test account. Finish sign-in before the run. Start each attempt with a new blank worksheet on the main display.
+Open LibreOffice Calc through omsubsys on a disposable connected guest. Dismiss any first-run tips during setup. Start each attempt with a new blank spreadsheet on the main display.
 
 ## Task
 

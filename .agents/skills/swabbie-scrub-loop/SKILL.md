@@ -1,0 +1,15 @@
+---
+name: swabbie-scrub-loop
+description: Runs a Swabbie scenario suite, delegates reproduced product fixes in isolated worktrees, and reruns the suite against each candidate. Use when asked to test and automatically fix Swabbie findings.
+---
+
+# Swabbie Scrub Loop
+
+Read [Swabbie Scrub](../swabbie-scrub/SKILL.md) and use its runner for the initial suite and every candidate. An authorized loop includes local product fixes. Keep candidates in their worktrees for review.
+
+1. Run the initial scrub and save its report and handoff. Create a loop `report.md` in a fresh `runs/loop-XXXXXXXX/` directory. Track the selected scenarios, the latest scrub for each target, the findings attempted, and their candidate worktrees.
+2. Take one fix-ready finding from the latest handoff. Use only findings reproduced on the build the implementer will start from. For the first repair of a source baseline, create a clean product worktree on a new branch at the tested revision, for example `git -C "$product" worktree add -b "swabbie/$id" "$worktree" "$revision"`. Use an absolute path and follow the target repo's instructions. Reuse that worktree for subsequent fixes to its verified candidate. Keep the user's active checkout intact. Record an isolation or baseline blocker and proceed with independent targets when possible.
+3. Record the starting revision and any existing changes in the worktree. Give `swabbie_implementer` the handoff, the single finding to fix, and the exact worktree and starting state. Save the response as `implementation.md` in its own attempt directory under the loop record. Record the result, changed paths, test commands and results, and build instructions. Inspect the diff from the starting state for unrelated edits. If delegation or a usable candidate is unavailable, record the blocker and retain the handoff.
+4. Start the build from the candidate worktree and establish that the approved app is that build. Scrub the same selected scenarios for that target with fresh fixtures and an independent judge. Link the attempt, before and after scrubs, and worktree. Verify a repair only when every criterion named in its handoff passes. Report any other failed or unverified criteria from the candidate suite separately.
+5. If the chosen criteria pass and the rerun has no new confirmed regression in a previously passing criterion, use the latest handoff to select the next repair. Confirmed regressions, a blocked or unverified repair, or an exhausted attempt limit stop repairs for that target. Default to one implementation attempt per scenario and criterion per invocation. If the user sets a higher limit, use a fresh handoff to retry a still-reproduced finding within that limit.
+6. Stop when all selected scenarios pass, the latest handoffs contain no eligible findings, or every remaining target is blocked or has reached a stop condition. Keep baseline and candidate evidence, final handoffs, and candidates for review. Return the loop report, final scenario results, candidate paths, and any remaining blockers. Keep changes local and leave publishing to a separate request.
