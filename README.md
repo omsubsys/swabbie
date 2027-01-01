@@ -1,6 +1,6 @@
 # Swabbie
 
-Swabbie turns desktop workflows into repeatable usability scenarios. Codex Computer Use drives the interface, a separate Codex agent judges the evidence, and an optional implementation agent fixes reproduced findings in the product's own Git worktree. Swabbie then reruns the same scenario against the candidate.
+Swabbie runs repeatable desktop workflow tests. Codex Computer Use drives each scenario, a separate agent judges the evidence, and each suite produces a report and a fix handoff. The optional repair loop assigns fixes to an implementation agent and retests the candidate through the same workflows.
 
 ## Start in Codex Desktop
 
@@ -8,11 +8,12 @@ Open this checkout as a Codex project. Enable [Computer Use](https://developers.
 
 | What you want | Prompt |
 | --- | --- |
+| Run the suite | `$swabbie-scrub Run the scenarios against the sibling omsubsys checkout.` |
+| Check a known workflow | `$swabbie-scrub Run scenarios/catalogue.md.` |
+| Test, fix, and retest | `$swabbie-scrub-loop Run scenarios/catalogue.md and fix reproduced failures.` |
 | Discover workflows from a brief | `$swabbie-discover omsubsys runs Linux apps in Mac windows. Explore first-run and catalogue flows in omsubsys Lab.` |
-| Check a known workflow | `$swabbie run scenarios/catalogue.md against the sibling omsubsys checkout.` |
-| Delegate a fix and retest | `$swabbie run scenarios/catalogue.md. If you reproduce a product bug, delegate the fix and rerun against the candidate.` |
 
-If Computer Use or the fixture is unavailable, Swabbie reports the blocker. Discovery labels any untested proposals as drafts.
+Scrub runs all scenarios by default. Pass scenario paths or IDs to run a subset. If Computer Use or a fixture is unavailable, Scrub records the blocker and continues with eligible scenarios. Discovery labels untested proposals as drafts. Existing `$swabbie` prompts still work.
 
 ## Fixtures
 
@@ -20,7 +21,7 @@ If Computer Use or the fixture is unavailable, Swabbie reports the blocker. Disc
 | --- | --- |
 | [Catalogue search](scenarios/catalogue.md) | Use `./scripts/agent-ui catalogue` in the sibling omsubsys checkout. This is the quickest disposable run. |
 | [Chrome inventory lookup](scenarios/chrome.md) | Use a disposable connected guest with Chrome. Stage `fixtures/swabbie-fixture.html` at `/tmp/swabbie-fixture.html` in the guest. |
-| [Excel order entry](scenarios/excel.md) | Open a blank Excel for the web workbook in guest Chrome under a disposable test account. |
+| [LibreOffice Calc order entry](scenarios/excel.md) | Open a new blank spreadsheet in LibreOffice Calc through omsubsys. |
 | [Clipboard round trip](scenarios/clipboard.md) | Prepare two host TextEdit documents and a guest editor window. |
 | [File round trip](scenarios/files.md) | Prepare Finder, a guest file manager, and an externally configured share. Give Swabbie the path to the empty local result directory. |
 
@@ -28,13 +29,13 @@ Reset the fixture for each attempt. The omsubsys Lab simulates app launches; onl
 
 ## Evidence and repairs
 
-Runs are recorded under `runs/`, which is ignored by Git. A run records what the driver tried, what it saw, and why each criterion passed, failed, or could not be verified. The judge needs access to the relevant captures to independently verify a visual criterion. Missing evidence is inconclusive; a stopped or blocked attempt alone is not a product failure.
+Each scrub writes `report.md` and `handoff.md` under `runs/scrub-*/`, which Git ignores. The report links the UI trace, available captures, and per-criterion verdicts. The handoff lists reproduced product failures with the tested revision, exact UI steps, evidence, and acceptance criteria. A blocked run or missing evidence leaves the relevant criteria unverified.
 
-Repair is opt-in. Swabbie reproduces the failure, creates an isolated product worktree, and hands the implementation agent the failure evidence and acceptance criterion. The implementation agent returns the changed paths, tests and results, and how to run the candidate. Swabbie records that response and retests the unchanged scenario against the candidate build. The candidate stays in its worktree for review.
+Scrub Loop hands one finding at a time to the implementation agent in an isolated product worktree. It retests the selected scenarios from the candidate build and uses the new handoff to pick the next fix. By default it attempts each finding once and stops repairs for that target if a fix cannot be verified or introduces a confirmed regression. The loop report links each implementation and retest. Candidates stay in their worktrees for review.
 
 ## Write a scenario
 
-Copy [catalogue.md](scenarios/catalogue.md) into a new Markdown file under `scenarios/`. Give it a unique ID and an action budget. Describe the starting state in **Setup**, the user’s goal in **Task**, and the observable outcomes in **Criteria**. Both skills use the same [scenario checklist](.agents/skills/swabbie/references/scenario.md) to review the file.
+Copy [catalogue.md](scenarios/catalogue.md) into a new Markdown file under `scenarios/`. Give it a unique ID and an action budget. Describe the starting state in **Setup**, the user’s goal in **Task**, and the observable outcomes in **Criteria**. Use the [scenario checklist](.agents/skills/swabbie-scrub/references/scenario.md) to review the file.
 
 For exact file evidence, follow the [file round trip](scenarios/files.md) example. Swabbie checks that the output is absent before the run and uses the system `cmp` utility afterward to compare it byte-for-byte with the original fixture.
 
